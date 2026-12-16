@@ -36,14 +36,55 @@ async function tg(method, body) {
 async function send(chatId, text) {
   await tg('sendMessage', { chat_id: chatId, text });
 }
+
+// Coin naam samajhna: USDT jaise coin har network par alag ticker rakhte hain,
+// isliye currencies list se sahi ticker dhoondhte hain.
+const ALIAS = { USDT: 'usdterc20', USDC: 'usdc', MATIC: 'pol', XBT: 'btc' };
+let coinList = [];
+async function loadCoins() {
+  try {
+    const res = await fetch(`${BASE}/v1/currencies`, {
+      headers: { Authorization: `Bearer ${PUB}:${SECRET}` },
+    });
+    const data = await res.json().catch(() => ({}));
+    const list = data.currencies || data.data || data;
+    if (Array.isArray(list) && list.length) coinList = list.filter(c => c.enabled !== false);
+  } catch {}
+}
+loadCoins();
+setInterval(loadCoins, 60 * 60 * 1000);
+
+function resolveCoin(input) {
+  const s = String(input).trim().toLowerCase();
+  if (ALIAS[s.toUpperCase()]) return ALIAS[s.toUpperCase()];
+  if (!coinList.length) return s;
+  const exact = coinList.find(c => c.ticker === s);
+  if (exact) return exact.ticker;
+  const byName = coinList.filter(c => (c.fullName || '').toLowerCase() === s);
+  if (byName.length === 1) return byName[0].ticker;
+  const prefix = coinList.filter(c => c.ticker.startsWith(s));
+  if (prefix.length) {
+    // sabse chhota ticker = aam taur par main network wala
+    prefix.sort((a, b) => a.ticker.length - b.ticker.length);
+    return prefix[0].ticker;
+  }
+  return s;
+}
+
 async function quote(from, to, amount) {
+  if (!coinList.length) await loadCoins();
   const res = await fetch(`${BASE}/v1/quotes`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${PUB}:${SECRET}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from, to, amountFrom: String(amount) }),
+    body: JSON.stringify({ from: resolveCoin(from), to: resolveCoin(to), amountFrom: String(amount) }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) return null;
+  if (!res.ok) {
+    const msg = data?.error?.message || '';
+    const min = msg.match(/Minimum:\s*([\d.]+)/i);
+    if (min) return { belowMin: min[1] };
+    return null;
+  }
   const q = data.quote ?? data;
   const out = q.amountUserReceives ?? q.amountExpectedTo ?? q.amountTo ?? q.estimatedAmountTo ?? q.toAmount ?? q.amount_to;
   return out != null ? Number(out) : null;
@@ -95,7 +136,8 @@ async function handle(msg) {
   if (r) {
     if (!READY) return send(chatId, 'Bot abhi taiyaar ho raha hai, thodi der me try karo.');
     const out = await quote(r.from, r.to, r.amount).catch(() => null);
-    if (out == null) return send(chatId, `Ye pair abhi nahi mila: ${r.from} → ${r.to}. Naam check karke phir try karo, jaise: 0.01 BTC XMR`);
+    if (out?.belowMin) return send(chatId, `Amount kam hai. ${r.from} → ${r.to} ke liye kam se kam ${out.belowMin} ${r.from} chahiye. Usse zyada likh kar try karo.`);
+    if (out == null || typeof out !== 'number') return send(chatId, `Ye pair abhi nahi mila: ${r.from} → ${r.to}. Naam check karke phir try karo, jaise: 0.01 BTC XMR`);
     return send(chatId, `💱 ${r.amount} ${r.from} ke badle lagbhag ${out} ${r.to} milega.\nRate estimate hai, settle deposit confirm hone ke baad hota hai. Pehli baar chhoti amount se test karo.`);
   }
   return send(chatId, 'Samajh nahi aaya. Aise likho: 0.01 BTC XMR\nYa /help dabao.');
@@ -119,3 +161,4 @@ async function main() {
   }
 }
 main();
+
