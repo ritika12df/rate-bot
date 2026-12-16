@@ -44,13 +44,3 @@ Wo turant bata dega ki lagbhag kitna milega. Rate live quote se aata hai.
 ```bash
 node bot.js
 ```
-
-## Ritika ke doosre projects
-
-- [Fake XMR Checker](https://ritika12df.github.io/xmr-checker/) — Monero address asli hai ya nakli token, format se pehchano
-- [Privacy Test quiz](https://ritika12df.github.io/privacy-quiz/) — 7 sawaal, tum kitne taiyaar ho?
-- [Swap Desk](https://swap-desk.onrender.com) — browser me swap steps try karo
-
----
-
-*Personal project hai, kisi company ka official bot nahi hai.*
